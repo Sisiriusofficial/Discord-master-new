@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isGuildAdmin(guildId) {
+      return isSignedIn() && (guildId in getUserData().guilds);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- Collections ---
+
+    // User profiles
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.userId == userId
+        && request.resource.data.username is string
+        && request.resource.data.guilds is list;
+    }
+
+    // Guild settings
+    match /guilds/{guildId} {
+      allow get: if isSignedIn() && isGuildAdmin(guildId);
+      allow create, update: if isSignedIn() && isGuildAdmin(guildId)
+        && request.resource.data.guildId == guildId;
+
+      // Subcollection: Custom Commands
+      match /commands/{commandId} {
+        allow list: if isSignedIn() && isGuildAdmin(guildId);
+        allow get, write: if isSignedIn() && isGuildAdmin(guildId);
+      }
+    }
+  }
+}
